@@ -1,0 +1,15 @@
+# Python env / cache
+venv/
+__pycache__/
+*.py[cod]
+.Python
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+
+# Local data / generated artifacts (optional)
+data/
+*.faiss
+*.index
