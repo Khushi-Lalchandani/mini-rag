@@ -1,54 +1,40 @@
 import ollama
 
 MODEL = "nomic-embed-text"
+BATCH_SIZE = 32
+
 
 def generate_embedding(text):
     response = ollama.embed(
         model=MODEL,
         input=text
     )
-
     return response["embeddings"][0]
 
 
 def generate_embeddings(chunks):
     embedded_chunks = []
+    total = len(chunks)
 
-    for chunk in chunks:
-        vector = generate_embedding(chunk["text"])
+    print(f"Embedding {total} chunks in batches of {BATCH_SIZE}...")
 
-        embedded_chunks.append({
-            "page": chunk["page"],
-            "text": chunk["text"],
-            "embedding": vector
-        })
+    for start in range(0, total, BATCH_SIZE):
+        batch = chunks[start:start + BATCH_SIZE]
+        texts = [chunk["text"] for chunk in batch]
+
+        response = ollama.embed(
+            model=MODEL,
+            input=texts
+        )
+
+        for chunk, vector in zip(batch, response["embeddings"]):
+            embedded_chunks.append({
+                "page": chunk["page"],
+                "text": chunk["text"],
+                "embedding": vector
+            })
+
+        done = min(start + BATCH_SIZE, total)
+        print(f"  Embedded {done}/{total}")
 
     return embedded_chunks
-
-
-# if __name__ == "__main__":
-#     sample_text = "Machine learning is a subset of artificial intelligence."
-
-#     vector = generate_embedding(sample_text)
-
-#     print("Embedding dimensions:", len(vector))
-#     print("First 10 values:", vector[:10])
-
-
-
-from pdf_processor import extract_text, create_chunks
-
-
-if __name__ == "__main__":
-    pages = extract_text("data/rag-testing.pdf")
-
-    chunks = create_chunks(pages)
-
-    embedded_chunks = generate_embeddings(chunks)
-
-    print("Total chunks:", len(embedded_chunks))
-
-    for chunk in embedded_chunks[:2]:
-        print("\nPage:", chunk["page"])
-        print("Text:", chunk["text"][:100])
-        print("Vector dimensions:", len(chunk["embedding"]))
