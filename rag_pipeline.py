@@ -1,7 +1,8 @@
+import re
 from pdf_processor import extract_text, create_chunks
 from embeddings import generate_embeddings, generate_embedding
 import ollama
-
+import re
 from vector_state import VectorState
 
 
@@ -32,36 +33,75 @@ def generate_answer(question, context):
     context_text = ""
     for i, chunk in enumerate(context, start=1):
         context_text += f"""
-        Source {i}
-        Page: {chunk["page"]}
-        Content: {chunk["text"]}
-        """
+[{i}] (Page {chunk["page"]})
+{chunk["text"]}
+"""
 
     prompt = f"""
-        You are a helpful document assistant.
-        Answer the user's questions using ONLY the provided context.
+You are a helpful document assistant.
+Answer the user's question using ONLY the provided context.
 
-        Instructions:
-        1. Do not use outside knowledge.
-        2. If the answer is not present in the context, say:
-        "I couldn't find this information in the document."
-        3. Keep the answer clear and concise.
-        4. Mention the page numbers used for your answer.
+Instructions:
+1. Do not use outside knowledge.
+2. If the answer is not present in the context, say:
+"I couldn't find this information in the document."
+3. Keep the answer clear and concise.
+4. Cite your sources inline using [1], [2], etc. matching the context numbers.
+   Example: Leadership must establish the security policy [1] and provide resources [2].
 
-        Context:
-        {context_text}
+Context:
+{context_text}
 
-        Question:
-        {question}
+Question:
+{question}
 
-        Answer:
-        """
+Answer:
+"""
 
     response = ollama.chat(
         model="qwen2.5:1.5b",
         messages=[{"role": "user", "content": prompt}],
     )
-    return response.message.content
+    answer = response.message.content
+    citations = extract_citations(answer, context)
+
+    return {
+        "answer": answer,
+        "citations": citations,
+    }
+
+    
+def extract_citations(answer, context):
+    cited_indices = sorted(set(int(m) for m in re.findall(r"\[(\d+)\]", answer)))
+    citations = []
+    for idx in cited_indices:
+        if 1 <= idx <= len(context):
+            chunk = context[idx - 1]
+            snippet = chunk["text"].strip().replace("\n", " ")
+            if len(snippet) > 150:
+                snippet = snippet[:150] + "..."
+
+            citations.append({
+                "source_id": idx,
+                "page": chunk["page"],
+                "score": round(chunk["score"], 3),
+                "snippet": snippet,
+            })
+
+    # Fallback: if the model didn't cite inline, return all retrieved context chunks
+    if not citations:
+        for idx, chunk in enumerate(context, start=1):
+            snippet = chunk["text"].strip().replace("\n", " ")
+            if len(snippet) > 150:
+                snippet = snippet[:150] + "..."
+            citations.append({
+                "source_id": idx,
+                "page": chunk["page"],
+                "score": round(chunk["score"], 3),
+                "snippet": snippet,
+            })
+
+    return citations
 
 
 if __name__ == "__main__":
@@ -70,8 +110,12 @@ if __name__ == "__main__":
     question = input("\nAsk a question about your PDF: ")
 
     results = retrieve_context(store, question)
-
-    answer = generate_answer(question, results)
+    result = generate_answer(question, results)
 
     print("\nAnswer:\n")
-    print(answer)
+    print(result["answer"])
+
+    if result["citations"]:
+        print("\nSources:")
+        for c in result["citations"]:
+            print(f"  [{c['source_id']}] Page {c['page']} (score: {c['score']}) — \"{c['snippet']}\"")
